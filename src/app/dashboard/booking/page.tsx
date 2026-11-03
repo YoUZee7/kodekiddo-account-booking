@@ -20,14 +20,13 @@ export default function BookingPage() {
     const [sesi, setSesi] = useState("");
     const [akunId, setAkunId] = useState("");
     
-    // State untuk Smart Filter
+    // State untuk Smart Filter & Toast
     const [akunTersedia, setAkunTersedia] = useState<any[]>([]);
     const [peminjamanHariIni, setPeminjamanHariIni] = useState<any[]>([]);
     
     const [isLoading, setIsLoading] = useState(false);
-    const [errorMsg, setErrorMsg] = useState("");
+    const [toast, setToast] = useState<{ show: boolean; msg: string; type: "success" | "error" }>({ show: false, msg: "", type: "success" });
 
-    // Menyesuaikan daftar opsi sesi berdasarkan hari (Sabtu vs Hari Biasa)
     const isSabtu = tanggal ? new Date(tanggal).getDay() === 6 : false;
     const pilihanSesi = tipeKelas === "Regular" 
         ? (isSabtu ? ["Sesi 1", "Sesi 2", "Sesi 3", "Sesi 4", "Sesi 5"] : ["Sesi 1", "Sesi 2"])
@@ -43,14 +42,13 @@ export default function BookingPage() {
         if (instruktur) setInstrukturList(instruktur);
         if (akun) {
         setAkunList(akun);
-        setAkunTersedia(akun); // Default awal tampilkan semua
+        setAkunTersedia(akun);
         }
     };
 
-    // Memicu fetch jadwal hari ini jika tanggal diubah (untuk Smart Filter)
     useEffect(() => {
         if (tanggal) {
-        setSesi(""); // Reset sesi jika ganti hari
+        setSesi("");
         const fetchJadwal = async () => {
             const { data } = await supabase
             .from("peminjaman")
@@ -62,7 +60,6 @@ export default function BookingPage() {
         }
     }, [tanggal]);
 
-    // SMART FILTER: Menyembunyikan akun yang bentrok secara Real-Time
     useEffect(() => {
         if (!tanggal || !sesi) {
         setAkunTersedia(akunList);
@@ -71,24 +68,29 @@ export default function BookingPage() {
 
         const { start, end } = hitungWaktuUTC(tanggal, tipeKelas, sesi, zonaWaktu);
         
-        // Mencari ID Akun yang sedang terpakai di rentang irisan waktu tersebut
         const akunTerpakaiIds = peminjamanHariIni.filter(booking => {
         return (start < booking.waktu_selesai_utc) && (end > booking.waktu_mulai_utc);
         }).map(b => b.aset_akun_id);
 
-        // Filter daftar akun
         const akunBebas = akunList.filter(akun => !akunTerpakaiIds.includes(akun.id));
         setAkunTersedia(akunBebas);
         
-        // Reset pilihan akun jika akun yang sedang dipilih user ternyata hilang (bentrok)
         if (akunTerpakaiIds.includes(akunId)) setAkunId("");
 
     }, [tanggal, sesi, tipeKelas, zonaWaktu, akunList, peminjamanHariIni]);
 
+    // Fungsi untuk menampilkan Custom Toast Alert
+    const showToast = (msg: string, type: "success" | "error" = "success") => {
+        setToast({ show: true, msg, type });
+        if (type === "error") {
+        setTimeout(() => setToast({ show: false, msg: "", type: "success" }), 4000);
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setIsLoading(true);
-        setErrorMsg("");
+        setToast({ show: false, msg: "", type: "success" }); // Reset toast
 
         const { start, end } = hitungWaktuUTC(tanggal, tipeKelas, sesi, zonaWaktu);
 
@@ -112,32 +114,43 @@ export default function BookingPage() {
         
         if (!res.ok) throw new Error(data.error);
 
-        alert("Booking Sukses!");
-        router.push("/dashboard");
+        // Tampilkan notifikasi sukses yang cantik
+        showToast("Booking Sukses! Mengalihkan ke dashboard...", "success");
+        
+        // Beri jeda 1.5 detik agar pengguna bisa membaca pesan sebelum pindah halaman
+        setTimeout(() => {
+            router.push("/dashboard");
+        }, 1500);
 
         } catch (error: any) {
-        setErrorMsg(error.message);
-        } finally {
-        setIsLoading(false);
+        showToast(error.message, "error");
+        setIsLoading(false); // Matikan loading hanya jika error (jika sukses biarkan loading karena akan pindah halaman)
         }
     };
 
     return (
-        <div className="min-h-screen bg-[#0B1120] p-4 flex justify-center items-center font-sans">
+        <div className="min-h-screen bg-[#0B1120] p-4 flex justify-center items-center font-sans relative overflow-hidden">
+        
+        {/* CUSTOM TOAST ALERT */}
+        {toast.show && (
+            <div className={`fixed top-6 right-6 z-100 px-5 py-3 rounded-2xl border shadow-2xl flex items-center gap-3 animate-[slideInRight_0.3s_ease-out] backdrop-blur-md ${
+            toast.type === "success" 
+                ? "bg-emerald-900/30 border-emerald-500/50 text-emerald-400" 
+                : "bg-red-900/30 border-red-500/50 text-red-400"
+            }`}>
+            <span className="text-xl">{toast.type === "success" ? "✨" : "⚠️"}</span>
+            <span className="text-sm font-semibold tracking-wide">{toast.msg}</span>
+            </div>
+        )}
+
         <div className="w-full max-w-md bg-[#1F2937] rounded-3xl shadow-xl border border-gray-700 p-6 md:p-8">
             
             <div className="flex justify-between items-center mb-6">
             <h1 className="text-2xl font-bold text-white tracking-tight">Account Booking</h1>
-            <button onClick={() => router.push("/dashboard")} className="text-gray-400 hover:text-white bg-gray-800 px-3 py-1.5 rounded-lg text-sm border border-gray-700">
+            <button onClick={() => router.push("/dashboard")} className="text-gray-400 hover:text-white bg-gray-800 px-3 py-1.5 rounded-lg text-sm border border-gray-700 transition-colors">
                 Kembali
             </button>
             </div>
-
-            {errorMsg && (
-            <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm font-medium">
-                {errorMsg}
-            </div>
-            )}
 
             <form onSubmit={handleSubmit} className="flex flex-col gap-5 text-gray-200">
             
@@ -229,6 +242,14 @@ export default function BookingPage() {
             </form>
 
         </div>
+
+        {/* Animasi Keyframes untuk Toast */}
+        <style dangerouslySetInnerHTML={{__html: `
+            @keyframes slideInRight {
+            from { opacity: 0; transform: translateX(50px); }
+            to { opacity: 1; transform: translateX(0); }
+            }
+        `}} />
         </div>
     );
 }
