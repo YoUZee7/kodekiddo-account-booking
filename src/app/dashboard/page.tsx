@@ -2,48 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { supabase } from "@/app/lib/supabase";
 
 export default function DashboardPage() {
     const router = useRouter();
     const [isLoading, setIsLoading] = useState(true);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
-    
-    // State untuk Pop-up Modal Detail
     const [selectedBooking, setSelectedBooking] = useState<any>(null);
-
-    // Struktur Data Baru: Lebih flat, berpusat pada 'Peminjaman' bukan pada 'Akun'
-    const [bookings, setBookings] = useState([
-        {
-        id: 1,
-        sesi: "Sesi 1",
-        akun: "Zoom Premium 1",
-        platform: "Zoom",
-        instruktur: "Yosua Zeser",
-        tipe: "Regular",
-        warna_tag: "#2563EB",
-        password_akun: "KodeKiddoZoom1@!"
-        },
-        {
-        id: 2,
-        sesi: "Sesi 2",
-        akun: "Zoom Premium 1",
-        platform: "Zoom",
-        instruktur: "Budi Santoso",
-        tipe: "Remote",
-        warna_tag: "#2563EB",
-        password_akun: "KodeKiddoZoom1@!"
-        },
-        {
-        id: 3,
-        sesi: "Sesi 3",
-        akun: "Roblox Studio Pro",
-        platform: "Roblox",
-        instruktur: "Siti Aminah",
-        tipe: "Regular",
-        warna_tag: "#DC2626",
-        password_akun: "RobloxEdu2026!!"
-        }
-    ]);
+    
+    // State untuk menampung data asli dari database
+    const [bookings, setBookings] = useState<any[]>([]);
 
     const sesiList = ['Sesi 1', 'Sesi 2', 'Sesi 3', 'Sesi 4', 'Sesi 5', 'Sesi 6'];
 
@@ -53,12 +21,57 @@ export default function DashboardPage() {
         router.push("/");
         } else {
         setIsLoading(false);
+        fetchDashboardData(selectedDate);
         }
-    }, [router]);
+    }, [router, selectedDate]);
 
     const handleLogout = () => {
         localStorage.removeItem("kodekiddo_auth");
         router.push("/");
+    };
+
+    // Fungsi untuk menarik data dari Supabase (Relasi 3 Tabel)
+    const fetchDashboardData = async (tanggal: string) => {
+        const { data, error } = await supabase
+        .from('peminjaman')
+        .select(`
+            id,
+            tipe_kelas,
+            nama_sesi,
+            waktu_mulai_utc,
+            waktu_selesai_utc,
+            zona_waktu_pengguna,
+            instruktur:instruktur_id(nama_lengkap),
+            aset_akun:aset_akun_id(nama_akun, platform, warna_tag, password_akun)
+        `)
+        .eq('tanggal', tanggal);
+
+        if (error) {
+        console.error("Gagal menarik data:", error);
+        } else if (data) {
+        // Mapping data agar mudah dibaca oleh UI Kanban kita
+        const formattedData = data.map((item: any) => ({
+            id: item.id,
+            sesi: item.nama_sesi,
+            akun: item.aset_akun.nama_akun,
+            platform: item.aset_akun.platform,
+            instruktur: item.instruktur.nama_lengkap,
+            tipe: item.tipe_kelas,
+            warna_tag: item.aset_akun.warna_tag,
+            password_akun: item.aset_akun.password_akun,
+            waktu_mulai: item.waktu_mulai_utc,
+            waktu_selesai: item.waktu_selesai_utc,
+            zona_waktu: item.zona_waktu_pengguna
+        }));
+        setBookings(formattedData);
+        }
+    };
+
+    // Fungsi mengubah UTC kembali ke jam fisik yang mudah dibaca (misal: 15:00 - 16:30 WIB)
+    const formatJamFisik = (utcStart: string, utcEnd: string, zona: string) => {
+        const start = new Date(utcStart).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: zona === 'WIB' ? 'Asia/Jakarta' : 'Asia/Makassar' });
+        const end = new Date(utcEnd).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: zona === 'WIB' ? 'Asia/Jakarta' : 'Asia/Makassar' });
+        return `${start} - ${end} ${zona}`;
     };
 
     if (isLoading) return null;
@@ -105,18 +118,6 @@ export default function DashboardPage() {
             </button>
             </div>
 
-            {/* Keterangan Label */}
-            <div className="mb-4 flex gap-4 text-xs text-gray-500 justify-end">
-            <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm bg-blue-500/20 border border-blue-500/50"></span>
-                Kelas Regular
-            </div>
-            <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm bg-purple-500/20 border border-purple-500/50"></span>
-                Kelas Remote
-            </div>
-            </div>
-
             {/* Board Layout (Kanban Style) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {sesiList.map((sesi) => {
@@ -125,12 +126,10 @@ export default function DashboardPage() {
                 return (
                 <div key={sesi} className="bg-[#1F2937]/30 rounded-2xl border border-gray-800 flex flex-col overflow-hidden h-full min-h-62.5">
                     
-                    {/* Header Kolom Sesi */}
                     <div className="bg-[#111827] p-3 border-b border-gray-800 text-center shadow-sm">
                     <h3 className="font-bold text-gray-300 text-sm uppercase tracking-wider">{sesi}</h3>
                     </div>
                     
-                    {/* Area Kartu Peminjaman */}
                     <div className="p-3 flex flex-col gap-3 flex-1 bg-linear-to-b from-[#1F2937]/10 to-transparent">
                     {sesiBookings.length === 0 ? (
                         <div className="flex-1 flex items-center justify-center">
@@ -159,6 +158,14 @@ export default function DashboardPage() {
                             <h4 className="font-bold text-gray-200 text-sm leading-tight mb-1 group-hover:text-white transition-colors">
                             {booking.akun}
                             </h4>
+                            
+                            {/* FITUR BARU: Menampilkan Jam Fisik di dalam Kartu */}
+                            <div className="bg-[#0B1120]/50 px-2 py-1 rounded mt-2 mb-2 border border-gray-700/50">
+                            <p className="text-[10px] text-gray-400 font-mono text-center">
+                                {formatJamFisik(booking.waktu_mulai, booking.waktu_selesai, booking.zona_waktu)}
+                            </p>
+                            </div>
+
                             <div className="flex items-center gap-2 mt-2">
                             <div className="w-2 h-2 rounded-full" style={{ backgroundColor: booking.warna_tag }}></div>
                             <p className="text-xs text-gray-400 truncate">{booking.platform}</p>
@@ -179,7 +186,6 @@ export default function DashboardPage() {
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-[fadeIn_0.2s_ease-out]">
             <div className="bg-[#1F2937] border border-gray-700 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden relative">
                 
-                {/* Modal Header */}
                 <div className={`p-6 border-b ${selectedBooking.tipe === 'Regular' ? 'border-blue-500/30 bg-blue-900/10' : 'border-purple-500/30 bg-purple-900/10'}`}>
                 <div className="flex justify-between items-start mb-2">
                     <span className={`text-[10px] font-bold px-2 py-1 rounded-md uppercase tracking-wider ${
@@ -198,7 +204,6 @@ export default function DashboardPage() {
                 </p>
                 </div>
 
-                {/* Modal Body */}
                 <div className="p-6">
                 <div className="mb-5">
                     <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Dipinjam Oleh</p>
@@ -208,6 +213,7 @@ export default function DashboardPage() {
                     </div>
                     <div>
                         <p className="font-semibold text-gray-200">{selectedBooking.instruktur}</p>
+                        <p className="text-xs text-indigo-400 mt-0.5">{formatJamFisik(selectedBooking.waktu_mulai, selectedBooking.waktu_selesai, selectedBooking.zona_waktu)}</p>
                     </div>
                     </div>
                 </div>
@@ -233,14 +239,6 @@ export default function DashboardPage() {
             </div>
             </div>
         )}
-        
-        {/* Animasi Modal */}
-        <style dangerouslySetInnerHTML={{__html: `
-            @keyframes fadeIn {
-            from { opacity: 0; transform: scale(0.95); }
-            to { opacity: 1; transform: scale(1); }
-            }
-        `}} />
         </div>
     );
 }
