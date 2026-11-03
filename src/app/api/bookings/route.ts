@@ -49,3 +49,28 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 500 });
     }
 }
+
+export async function DELETE(request: Request) {
+    try {
+        // Mengambil ID dari parameter URL (contoh: /api/bookings?id=123)
+        const url = new URL(request.url);
+        const id = url.searchParams.get('id');
+
+        if (!id) {
+        return NextResponse.json({ error: 'ID peminjaman wajib disertakan!' }, { status: 400 });
+        }
+
+        // Menghapus data dari tabel peminjaman Supabase
+        const { error } = await supabase
+        .from('peminjaman')
+        .delete()
+        .eq('id', id);
+
+        if (error) throw error;
+
+        return NextResponse.json({ message: 'Peminjaman berhasil dibatalkan!' }, { status: 200 });
+
+    } catch (error: any) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+}
